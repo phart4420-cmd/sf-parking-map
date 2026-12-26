@@ -111,7 +111,6 @@ const map = new maplibregl.Map({
 
 map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
 
-let styleFallbackUsed = false;
 function applyUiTheme() {
   const isLight = state.currentStyleKey === "voyager";
   document.body.classList.toggle("theme-light", isLight);
@@ -119,15 +118,6 @@ function applyUiTheme() {
   if (meta) meta.setAttribute("content", isLight ? "#ffffff" : "#12161c");
 }
 applyUiTheme();
-
-map.on("error", () => {
-  if (!styleFallbackUsed && state.currentStyleKey === "dark" && !map.isStyleLoaded()) {
-    styleFallbackUsed = true;
-    state.currentStyleKey = "voyager";
-    applyUiTheme();
-    map.setStyle(BASEMAPS.voyager);
-  }
-});
 
 function setupCurbLayers() {
   if (map.getSource("curbs")) return;
