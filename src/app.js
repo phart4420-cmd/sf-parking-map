@@ -20,8 +20,8 @@ const MIN_VIEWPORT_ZOOM = 14.5;
 const MIN_CITYWIDE_ZOOM = 13.0;
 
 const BASEMAPS = {
-  dark: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
-  voyager: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
+  dark: "https://tiles.openfreemap.org/styles/dark",
+  voyager: "https://tiles.openfreemap.org/styles/bright",
 };
 
 const NEIGHBORHOODS = [
