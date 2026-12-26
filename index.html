@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>SF Street Parking — Live Curb-Side Map</title>
+  <meta name="description" content="Live San Francisco street sweeping and parking regulation map showing which side of every street you can park on right now or at any time." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <link href="./styles.css" rel="stylesheet" />
+</head>
+<body>
+  <div id="map" role="application" aria-label="San Francisco street parking map"></div>
+
+  <!-- Top Search & Neighborhood Chips -->
+  <div class="top-bar">
+    <div class="search-box">
+      <div class="search-input-wrap">
+        <svg class="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input id="search-input" type="search" placeholder="Search SF street or landmark..." autocomplete="off" aria-label="Search San Francisco address or landmark" />
+        <button id="search-clear" class="icon-clear hidden" type="button" aria-label="Clear search">&times;</button>
+      </div>
+      <div id="search-results" class="search-results hidden"></div>
+    </div>
+    <div id="neighborhood-chips" class="chips-row" aria-label="SF neighborhoods"></div>
+  </div>
+
+  <!-- Zoom Hint & Loading Pill -->
+  <div class="center-pills">
+    <div id="zoom-hint" class="info-pill hidden">Zoom in to see left &amp; right curb-side parking</div>
+    <div id="loading-pill" class="info-pill loading-pill hidden">Loading live DataSF curbs...</div>
+  </div>
+
+  <!-- Legend -->
+  <div class="legend-pill" aria-label="Parking status legend">
+    <span class="legend-item"><span class="dot dot-green"></span>OK</span>
+    <span class="legend-item"><span class="dot dot-amber"></span>Limit / Soon</span>
+    <span class="legend-item"><span class="dot dot-red"></span>No Parking</span>
+  </div>
+
+  <!-- Right Map Controls -->
+  <div class="map-controls">
+    <button id="locate-btn" class="map-btn" type="button" title="My Location" aria-label="Center on my location">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="4"></circle>
+        <line x1="12" y1="2" x2="12" y2="5"></line>
+        <line x1="12" y1="19" x2="12" y2="22"></line>
+        <line x1="2" y1="12" x2="5" y2="12"></line>
+        <line x1="19" y1="12" x2="22" y2="12"></line>
+      </svg>
+    </button>
+    <button id="style-btn" class="map-btn" type="button" title="Switch Map Theme" aria-label="Switch map style">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+        <polyline points="2 17 12 22 22 17"></polyline>
+        <polyline points="2 12 12 17 22 12"></polyline>
+      </svg>
+    </button>
+    <div class="zoom-group">
+      <button id="zoom-in-btn" class="map-btn" type="button" aria-label="Zoom in">+</button>
+      <button id="zoom-out-btn" class="map-btn" type="button" aria-label="Zoom out">&minus;</button>
+    </div>
+  </div>
+
+  <!-- Tapped Curb Detail Sheet -->
+  <aside id="detail-sheet" class="detail-sheet hidden" aria-live="polite">
+    <button id="sheet-close" class="sheet-close" type="button" aria-label="Close details">&times;</button>
+    <div id="sheet-content"></div>
+  </aside>
+
+  <!-- Floating Time & Permit Control Dock -->
+  <section class="time-dock" aria-label="Time and permit controls">
+    <div class="time-top-row">
+      <button id="now-btn" class="now-btn active" type="button">
+        <span class="live-dot"></span>Now
+      </button>
+      <span id="time-display" class="time-display">Loading SF time...</span>
+      <span id="holiday-badge" class="holiday-badge hidden"></span>
+      <div class="time-inputs">
+        <input id="date-input" class="compact-input" type="date" aria-label="Select date" />
+        <select id="rpp-select" class="compact-input" aria-label="Residential Parking Permit">
+          <option value="">No Permit</option>
+        </select>
+      </div>
+    </div>
+    <div class="slider-wrap">
+      <input id="time-slider" type="range" min="0" max="1425" step="15" value="720" aria-label="Time of day slider" />
+      <div class="slider-ticks">
+        <span>12a</span>
+        <span>3a</span>
+        <span>6a</span>
+        <span>9a</span>
+        <span>12p</span>
+        <span>3p</span>
+        <span>6p</span>
+        <span>9p</span>
+        <span>11:45p</span>
+      </div>
+    </div>
+  </section>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
