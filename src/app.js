@@ -20,8 +20,8 @@ const MIN_VIEWPORT_ZOOM = 14.5;
 const MIN_CITYWIDE_ZOOM = 13.0;
 
 const BASEMAPS = {
+  dark: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
   voyager: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
-  bright: "https://tiles.openfreemap.org/styles/bright",
 };
 
 const NEIGHBORHOODS = [
@@ -45,7 +45,7 @@ const state = {
   sfTime: getSFParts(new Date()),
   rppPermit: "",
   selectedCurbId: null,
-  currentStyleKey: "voyager",
+  currentStyleKey: "dark",
   isLoading: false,
   cityAbort: null,
   lastStatusByNumId: new Map(),
@@ -97,7 +97,7 @@ for (const hood of NEIGHBORHOODS) {
 
 const map = new maplibregl.Map({
   container: "map",
-  style: BASEMAPS.voyager,
+  style: BASEMAPS.dark,
   center: [-122.4242, 37.7764],
   zoom: 16.0,
   minZoom: 11,
@@ -112,11 +112,20 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
 
 let styleFallbackUsed = false;
+function applyUiTheme() {
+  const isLight = state.currentStyleKey === "voyager";
+  document.body.classList.toggle("theme-light", isLight);
+  const meta = document.getElementById("theme-color-meta");
+  if (meta) meta.setAttribute("content", isLight ? "#ffffff" : "#12161c");
+}
+applyUiTheme();
+
 map.on("error", () => {
-  if (!styleFallbackUsed && state.currentStyleKey === "voyager" && !map.isStyleLoaded()) {
+  if (!styleFallbackUsed && state.currentStyleKey === "dark" && !map.isStyleLoaded()) {
     styleFallbackUsed = true;
-    state.currentStyleKey = "bright";
-    map.setStyle(BASEMAPS.bright);
+    state.currentStyleKey = "voyager";
+    applyUiTheme();
+    map.setStyle(BASEMAPS.voyager);
   }
 });
 
@@ -131,6 +140,7 @@ function setupCurbLayers() {
   });
 
   const firstSymbolId = map.getStyle()?.layers?.find((l) => l.type === "symbol")?.id;
+  const isDark = state.currentStyleKey === "dark";
 
   map.addLayer({
     id: "curb-casing",
@@ -139,9 +149,9 @@ function setupCurbLayers() {
     minzoom: MIN_CITYWIDE_ZOOM,
     layout: { "line-cap": "round", "line-join": "round" },
     paint: {
-      "line-color": "#ffffff",
-      "line-opacity": 0.9,
-      "line-width": ["interpolate", ["linear"], ["zoom"], 13, 2.2, 14.5, 4.5, 16, 7.5, 18, 11],
+      "line-color": isDark ? "#0b0f14" : "#ffffff",
+      "line-opacity": isDark ? 0.85 : 0.9,
+      "line-width": ["interpolate", ["linear"], ["zoom"], 13, 2.4, 14.5, 4.8, 16, 7.8, 18, 11.5],
     },
   }, firstSymbolId);
 
@@ -155,13 +165,13 @@ function setupCurbLayers() {
       "line-color": [
         "match",
         ["coalesce", ["feature-state", "status"], ["get", "status"]],
-        "allowed", "#16a34a",
-        "caution", "#f59e0b",
-        "no-parking", "#dc2626",
+        "allowed", isDark ? "#22c55e" : "#16a34a",
+        "caution", isDark ? "#fbbf24" : "#f59e0b",
+        "no-parking", isDark ? "#ef4444" : "#dc2626",
         "#64748b",
       ],
-      "line-opacity": 0.95,
-      "line-width": ["interpolate", ["linear"], ["zoom"], 13, 1.3, 14.5, 2.5, 16, 4.5, 18, 7],
+      "line-opacity": 0.96,
+      "line-width": ["interpolate", ["linear"], ["zoom"], 13, 1.4, 14.5, 2.6, 16, 4.6, 18, 7.2],
     },
   }, firstSymbolId);
 
@@ -173,8 +183,8 @@ function setupCurbLayers() {
     filter: ["==", ["get", "id"], state.selectedCurbId || ""],
     layout: { "line-cap": "round", "line-join": "round" },
     paint: {
-      "line-color": "#2563eb",
-      "line-opacity": 0.45,
+      "line-color": isDark ? "#60a5fa" : "#2563eb",
+      "line-opacity": isDark ? 0.55 : 0.45,
       "line-width": ["interpolate", ["linear"], ["zoom"], 13, 6, 14.5, 9, 16, 13, 18, 18],
     },
   }, "curb-casing");
@@ -554,7 +564,8 @@ els.zoomInBtn.addEventListener("click", () => map.zoomIn({ duration: 220 }));
 els.zoomOutBtn.addEventListener("click", () => map.zoomOut({ duration: 220 }));
 
 els.styleBtn.addEventListener("click", () => {
-  state.currentStyleKey = state.currentStyleKey === "voyager" ? "bright" : "voyager";
+  state.currentStyleKey = state.currentStyleKey === "dark" ? "voyager" : "dark";
+  applyUiTheme();
   map.setStyle(BASEMAPS[state.currentStyleKey]);
 });
 
