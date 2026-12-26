@@ -189,8 +189,8 @@ test("Left and Right curb offsets separate cleanly in opposite directions", () =
 test("Live DataSF integration test (Hayes Valley bbox)", async () => {
   const poly = "POLYGON((-122.426 37.774, -122.421 37.774, -122.421 37.778, -122.426 37.778, -122.426 37.774))";
   const [swResp, regResp] = await Promise.all([
-    fetch(`https://data.sfgov.org/resource/yhqp-riqs.json?$where=${encodeURIComponent(`intersects(line, '${poly}')`)}&$limit=100`),
-    fetch(`https://data.sfgov.org/resource/hi6h-neyh.json?$where=${encodeURIComponent(`intersects(shape, '${poly}')`)}&$limit=100`),
+    fetch(`https://data.sf.gov/resource/yhqp-riqs.json?$where=${encodeURIComponent(`intersects(line, '${poly}')`)}&$limit=100`),
+    fetch(`https://data.sf.gov/resource/hi6h-neyh.json?$where=${encodeURIComponent(`intersects(shape, '${poly}')`)}&$limit=100`),
   ]);
   assert.equal(swResp.ok, true);
   assert.equal(regResp.ok, true);

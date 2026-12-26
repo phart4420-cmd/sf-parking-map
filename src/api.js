@@ -2,8 +2,8 @@
 import { normalizeSweepingRow, normalizeRegulationRow } from "./rules.js";
 import { offsetLineString, attachRegulationsToCurbs } from "./geometry.js";
 
-const SWEEPING_ENDPOINT = "https://data.sfgov.org/resource/yhqp-riqs.json";
-const REGS_ENDPOINT = "https://data.sfgov.org/resource/hi6h-neyh.json";
+const SWEEPING_ENDPOINT = "https://data.sf.gov/resource/yhqp-riqs.json";
+const REGS_ENDPOINT = "https://data.sf.gov/resource/hi6h-neyh.json";
 
 // Spatial cache grid size (~0.006 deg ~ 530m x 670m)
 const TILE_SIZE = 0.006;

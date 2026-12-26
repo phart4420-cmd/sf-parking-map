@@ -37,7 +37,7 @@ const state = {
   sfTime: getSFParts(new Date()),
   rppPermit: "",
   selectedCurbId: null,
-  currentStyleKey: "bright",
+  currentStyleKey: "voyager",
   isLoading: false,
   userMarker: null,
   searchMarker: null,
@@ -85,7 +85,7 @@ for (const hood of NEIGHBORHOODS) {
 
 const map = new maplibregl.Map({
   container: "map",
-  style: BASEMAPS.bright,
+  style: BASEMAPS.voyager,
   center: [-122.4242, 37.7764],
   zoom: 16.0,
   minZoom: 11,
@@ -101,10 +101,10 @@ map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right"
 
 let styleFallbackUsed = false;
 map.on("error", () => {
-  if (!styleFallbackUsed && state.currentStyleKey === "bright" && !map.isStyleLoaded()) {
+  if (!styleFallbackUsed && state.currentStyleKey === "voyager" && !map.isStyleLoaded()) {
     styleFallbackUsed = true;
-    state.currentStyleKey = "voyager";
-    map.setStyle(BASEMAPS.voyager);
+    state.currentStyleKey = "bright";
+    map.setStyle(BASEMAPS.bright);
   }
 });
 
@@ -116,6 +116,8 @@ function setupCurbLayers() {
     data: { type: "FeatureCollection", features: [] },
   });
 
+  const firstSymbolId = map.getStyle()?.layers?.find((l) => l.type === "symbol")?.id;
+
   map.addLayer({
     id: "curb-casing",
     type: "line",
@@ -126,7 +128,7 @@ function setupCurbLayers() {
       "line-opacity": 0.92,
       "line-width": ["interpolate", ["linear"], ["zoom"], 14.5, 4.5, 16, 7.5, 18, 11],
     },
-  });
+  }, firstSymbolId);
 
   map.addLayer({
     id: "curb-lines",
@@ -145,7 +147,7 @@ function setupCurbLayers() {
       "line-opacity": 0.95,
       "line-width": ["interpolate", ["linear"], ["zoom"], 14.5, 2.5, 16, 4.5, 18, 7],
     },
-  });
+  }, firstSymbolId);
 
   map.addLayer({
     id: "curb-selected",
