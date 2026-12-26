@@ -114,11 +114,9 @@ async function fetchStyleJson(urls) {
   return urls[0];
 }
 
-const initialStyle = await fetchStyleJson(DARK_STYLE_FALLBACKS);
-
 const map = new maplibregl.Map({
   container: "map",
-  style: initialStyle,
+  style: DARK_STYLE_FALLBACKS[0],
   center: [-122.4242, 37.7764],
   zoom: 16.0,
   minZoom: 11,
@@ -139,6 +137,14 @@ function applyUiTheme() {
   if (meta) meta.setAttribute("content", isLight ? "#ffffff" : "#12161c");
 }
 applyUiTheme();
+
+let darkRetryDone = false;
+map.on("error", () => {
+  if (!darkRetryDone && state.currentStyleKey === "dark" && !map.isStyleLoaded()) {
+    darkRetryDone = true;
+    map.setStyle(DARK_STYLE_FALLBACKS[1]);
+  }
+});
 
 function setupCurbLayers() {
   if (map.getSource("curbs")) return;
