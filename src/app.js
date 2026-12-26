@@ -95,9 +95,30 @@ for (const hood of NEIGHBORHOODS) {
   els.chips.appendChild(btn);
 }
 
+const DARK_STYLE_FALLBACKS = [
+  "https://tiles.openfreemap.org/styles/dark",
+  "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
+];
+const LIGHT_STYLE_FALLBACKS = [
+  "https://tiles.openfreemap.org/styles/bright",
+  "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
+];
+
+async function fetchStyleJson(urls) {
+  for (const u of urls) {
+    try {
+      const resp = await fetch(u);
+      if (resp.ok) return await resp.json();
+    } catch {}
+  }
+  return urls[0];
+}
+
+const initialStyle = await fetchStyleJson(DARK_STYLE_FALLBACKS);
+
 const map = new maplibregl.Map({
   container: "map",
-  style: BASEMAPS.dark,
+  style: initialStyle,
   center: [-122.4242, 37.7764],
   zoom: 16.0,
   minZoom: 11,
@@ -553,10 +574,12 @@ setInterval(() => {
 els.zoomInBtn.addEventListener("click", () => map.zoomIn({ duration: 220 }));
 els.zoomOutBtn.addEventListener("click", () => map.zoomOut({ duration: 220 }));
 
-els.styleBtn.addEventListener("click", () => {
+els.styleBtn.addEventListener("click", async () => {
   state.currentStyleKey = state.currentStyleKey === "dark" ? "voyager" : "dark";
   applyUiTheme();
-  map.setStyle(BASEMAPS[state.currentStyleKey]);
+  const urls = state.currentStyleKey === "dark" ? DARK_STYLE_FALLBACKS : LIGHT_STYLE_FALLBACKS;
+  const styleJson = await fetchStyleJson(urls);
+  map.setStyle(styleJson);
 });
 
 els.locateBtn.addEventListener("click", () => {
