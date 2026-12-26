@@ -1,8 +1,9 @@
-// Curb-Side Offset Geometry & Spatial Regulation Matching
+// Curb-Side Offset Geometry & Spatial Grid Regulation Matching
 // Pure ES module (browser + Node.js compatible)
 
 const DEG_TO_RAD = Math.PI / 180;
 const METERS_PER_DEG_LAT = 111320;
+const GRID_CELL_DEG = 0.0005; // ~44m x 55m cells in SF
 
 function metersPerDegLon(lat) {
   return METERS_PER_DEG_LAT * Math.cos(lat * DEG_TO_RAD);
@@ -11,10 +12,6 @@ function metersPerDegLon(lat) {
 /**
  * Offset a centerline LineString to the Left ('L') or Right ('R') curb side in meters,
  * with miter clamping on corners and slight end-trimming so intersections look crisp.
- *
- * Verified against DataSF yhqp-riqs:
- * - cnnrightleft === 'L' -> left normal (-dy, dx) of vertex travel direction
- * - cnnrightleft === 'R' -> right normal (dy, -dx) of vertex travel direction
  */
 export function offsetLineString(coords, side, offsetMeters = 4.2, trimEndMeters = 4.0) {
   if (!coords || coords.length < 2) return coords || [];
@@ -155,28 +152,39 @@ function pointToPolylineDistMeters(lon, lat, coords) {
 }
 
 /**
- * Spatially attach normalized hi6h-neyh parking regulations to nearby curb segments.
- * Uses offsetCoords midpoint & compares L vs R distance for the same CNN so regulations
- * offset to one side of a street only attach to that curb, while centerline regulations
- * (equidistant within 1.5m) attach to both sides.
+ * Spatially attach normalized hi6h-neyh parking regulations to nearby curb segments
+ * using a uniform spatial grid (~50m cells) for fast O(N) performance even citywide.
+ * Compares L vs R offset curb distance per CNN so single-side regulations only attach
+ * to the matching side.
  */
 export function attachRegulationsToCurbs(curbs, regFeatures) {
   if (!curbs.length || !regFeatures.length) return;
 
   const PAD = 0.00024; // ~26 meters
-  const curbMeta = curbs.map((c) => {
+  const grid = new Map();
+
+  for (const c of curbs) {
     const coords = c.offsetCoords && c.offsetCoords.length >= 2 ? c.offsetCoords : c.centerline;
     const bbox = getBbox(coords);
     const info = getLineMidpointAndBearing(coords);
-    return { curb: c, bbox, info };
-  });
+    const cm = { curb: c, bbox, info, cnn: c.cnn || c.id.split("_")[0] };
 
-  // Group siblings by CNN so we can compare L vs R distance to each regulation line
-  const byCnn = new Map();
-  for (const cm of curbMeta) {
-    const cnn = cm.curb.cnn || cm.curb.id.split("_")[0];
-    if (!byCnn.has(cnn)) byCnn.set(cnn, []);
-    byCnn.get(cnn).push(cm);
+    const x0 = Math.floor((bbox[0] - PAD) / GRID_CELL_DEG);
+    const x1 = Math.floor((bbox[2] + PAD) / GRID_CELL_DEG);
+    const y0 = Math.floor((bbox[1] - PAD) / GRID_CELL_DEG);
+    const y1 = Math.floor((bbox[3] + PAD) / GRID_CELL_DEG);
+
+    for (let gx = x0; gx <= x1; gx++) {
+      for (let gy = y0; gy <= y1; gy++) {
+        const key = `${gx}:${gy}`;
+        let bucket = grid.get(key);
+        if (!bucket) {
+          bucket = [];
+          grid.set(key, bucket);
+        }
+        bucket.push(cm);
+      }
+    }
   }
 
   for (const rf of regFeatures) {
@@ -185,34 +193,47 @@ export function attachRegulationsToCurbs(curbs, regFeatures) {
       const rBbox = getBbox(line);
       const rInfo = getLineMidpointAndBearing(line);
 
-      // Collect candidate matches grouped by CNN
+      const x0 = Math.floor(rBbox[0] / GRID_CELL_DEG);
+      const x1 = Math.floor(rBbox[2] / GRID_CELL_DEG);
+      const y0 = Math.floor(rBbox[1] / GRID_CELL_DEG);
+      const y1 = Math.floor(rBbox[3] / GRID_CELL_DEG);
+
+      const seenCurbs = new Set();
       const cnnCandidates = new Map();
 
-      for (const cm of curbMeta) {
-        if (
-          cm.bbox[2] + PAD < rBbox[0] ||
-          cm.bbox[0] - PAD > rBbox[2] ||
-          cm.bbox[3] + PAD < rBbox[1] ||
-          cm.bbox[1] - PAD > rBbox[3]
-        ) {
-          continue;
-        }
+      for (let gx = x0; gx <= x1; gx++) {
+        for (let gy = y0; gy <= y1; gy++) {
+          const bucket = grid.get(`${gx}:${gy}`);
+          if (!bucket) continue;
 
-        const dot = Math.abs(cm.info.ux * rInfo.ux + cm.info.uy * rInfo.uy);
-        if (dot < 0.78) continue;
+          for (const cm of bucket) {
+            if (seenCurbs.has(cm.curb.id)) continue;
+            seenCurbs.add(cm.curb.id);
 
-        const dist = pointToPolylineDistMeters(cm.info.lon, cm.info.lat, line);
-        if (dist <= 18) {
-          const cnn = cm.curb.cnn || cm.curb.id.split("_")[0];
-          if (!cnnCandidates.has(cnn)) cnnCandidates.set(cnn, []);
-          cnnCandidates.get(cnn).push({ cm, dist });
+            if (
+              cm.bbox[2] + PAD < rBbox[0] ||
+              cm.bbox[0] - PAD > rBbox[2] ||
+              cm.bbox[3] + PAD < rBbox[1] ||
+              cm.bbox[1] - PAD > rBbox[3]
+            ) {
+              continue;
+            }
+
+            const dot = Math.abs(cm.info.ux * rInfo.ux + cm.info.uy * rInfo.uy);
+            if (dot < 0.78) continue;
+
+            const dist = pointToPolylineDistMeters(cm.info.lon, cm.info.lat, line);
+            if (dist <= 18) {
+              if (!cnnCandidates.has(cm.cnn)) cnnCandidates.set(cm.cnn, []);
+              cnnCandidates.get(cm.cnn).push({ cm, dist });
+            }
+          }
         }
       }
 
       for (const [, list] of cnnCandidates) {
         const minDist = Math.min(...list.map((x) => x.dist));
         for (const { cm, dist } of list) {
-          // Attach if this side is the closest side (or within 1.5m of the closest side -> centerline reg)
           if (dist <= minDist + 1.5) {
             if (!cm.curb.regulations.some((existing) => existing.id === rf.norm.id)) {
               cm.curb.regulations.push(rf.norm);

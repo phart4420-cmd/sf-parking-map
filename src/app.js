@@ -7,13 +7,21 @@ import {
   evaluateCurbSegment,
   DAY_NAMES,
 } from "./rules.js";
-import { loadBoundsData, getAllCurbs, getCurbById, searchSFPlaces } from "./api.js";
+import {
+  loadBoundsData,
+  loadEntireCity,
+  isFullCityLoaded,
+  getAllCurbs,
+  getCurbById,
+  searchSFPlaces,
+} from "./api.js";
 
-const MIN_DATA_ZOOM = 14.5;
+const MIN_VIEWPORT_ZOOM = 14.5;
+const MIN_CITYWIDE_ZOOM = 13.0;
 
 const BASEMAPS = {
-  bright: "https://tiles.openfreemap.org/styles/bright",
   voyager: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
+  bright: "https://tiles.openfreemap.org/styles/bright",
 };
 
 const NEIGHBORHOODS = [
@@ -39,6 +47,9 @@ const state = {
   selectedCurbId: null,
   currentStyleKey: "voyager",
   isLoading: false,
+  cityAbort: null,
+  lastStatusByNumId: new Map(),
+  uploadedCurbCount: 0,
   userMarker: null,
   searchMarker: null,
 };
@@ -48,6 +59,7 @@ const els = {
   searchClear: document.getElementById("search-clear"),
   searchResults: document.getElementById("search-results"),
   chips: document.getElementById("neighborhood-chips"),
+  loadAllBtn: document.getElementById("load-all-btn"),
   zoomHint: document.getElementById("zoom-hint"),
   loadingPill: document.getElementById("loading-pill"),
   nowBtn: document.getElementById("now-btn"),
@@ -113,6 +125,8 @@ function setupCurbLayers() {
 
   map.addSource("curbs", {
     type: "geojson",
+    tolerance: 0.5,
+    buffer: 64,
     data: { type: "FeatureCollection", features: [] },
   });
 
@@ -122,11 +136,12 @@ function setupCurbLayers() {
     id: "curb-casing",
     type: "line",
     source: "curbs",
+    minzoom: MIN_CITYWIDE_ZOOM,
     layout: { "line-cap": "round", "line-join": "round" },
     paint: {
       "line-color": "#ffffff",
-      "line-opacity": 0.92,
-      "line-width": ["interpolate", ["linear"], ["zoom"], 14.5, 4.5, 16, 7.5, 18, 11],
+      "line-opacity": 0.9,
+      "line-width": ["interpolate", ["linear"], ["zoom"], 13, 2.2, 14.5, 4.5, 16, 7.5, 18, 11],
     },
   }, firstSymbolId);
 
@@ -134,18 +149,19 @@ function setupCurbLayers() {
     id: "curb-lines",
     type: "line",
     source: "curbs",
+    minzoom: MIN_CITYWIDE_ZOOM,
     layout: { "line-cap": "round", "line-join": "round" },
     paint: {
       "line-color": [
         "match",
-        ["get", "status"],
+        ["coalesce", ["feature-state", "status"], ["get", "status"]],
         "allowed", "#16a34a",
         "caution", "#f59e0b",
         "no-parking", "#dc2626",
         "#64748b",
       ],
       "line-opacity": 0.95,
-      "line-width": ["interpolate", ["linear"], ["zoom"], 14.5, 2.5, 16, 4.5, 18, 7],
+      "line-width": ["interpolate", ["linear"], ["zoom"], 13, 1.3, 14.5, 2.5, 16, 4.5, 18, 7],
     },
   }, firstSymbolId);
 
@@ -153,12 +169,13 @@ function setupCurbLayers() {
     id: "curb-selected",
     type: "line",
     source: "curbs",
+    minzoom: MIN_CITYWIDE_ZOOM,
     filter: ["==", ["get", "id"], state.selectedCurbId || ""],
     layout: { "line-cap": "round", "line-join": "round" },
     paint: {
       "line-color": "#2563eb",
       "line-opacity": 0.45,
-      "line-width": ["interpolate", ["linear"], ["zoom"], 14.5, 9, 16, 13, 18, 18],
+      "line-width": ["interpolate", ["linear"], ["zoom"], 13, 6, 14.5, 9, 16, 13, 18, 18],
     },
   }, "curb-casing");
 }
@@ -167,12 +184,15 @@ function buildGeoJSON() {
   const curbs = getAllCurbs();
   const features = new Array(curbs.length);
   const opts = { rppPermit: state.rppPermit || null };
+  state.lastStatusByNumId.clear();
 
   for (let i = 0; i < curbs.length; i++) {
     const c = curbs[i];
     const evalRes = evaluateCurbSegment(c, state.sfTime, opts);
+    state.lastStatusByNumId.set(c.numId, evalRes.status);
     features[i] = {
       type: "Feature",
+      id: c.numId,
       geometry: {
         type: "LineString",
         coordinates: c.offsetCoords,
@@ -186,19 +206,40 @@ function buildGeoJSON() {
       },
     };
   }
+  state.uploadedCurbCount = curbs.length;
   return { type: "FeatureCollection", features };
 }
 
-let renderRafId = null;
-function scheduleRenderCurbs() {
-  if (renderRafId !== null) return;
-  renderRafId = requestAnimationFrame(() => {
-    renderRafId = null;
-    renderCurbs();
-  });
+/**
+ * Fast GPU-side re-coloring via setFeatureState when only time/permit changed (no geometry re-upload).
+ */
+function updateCurbStatusesFast() {
+  const src = map.getSource("curbs");
+  if (!src) return;
+  const curbs = getAllCurbs();
+  if (curbs.length !== state.uploadedCurbCount) {
+    src.setData(buildGeoJSON());
+  } else {
+    const opts = { rppPermit: state.rppPermit || null };
+    for (let i = 0; i < curbs.length; i++) {
+      const c = curbs[i];
+      const evalRes = evaluateCurbSegment(c, state.sfTime, opts);
+      if (state.lastStatusByNumId.get(c.numId) !== evalRes.status) {
+        state.lastStatusByNumId.set(c.numId, evalRes.status);
+        map.setFeatureState({ source: "curbs", id: c.numId }, { status: evalRes.status });
+      }
+    }
+  }
+
+  if (map.getLayer("curb-selected")) {
+    map.setFilter("curb-selected", ["==", ["get", "id"], state.selectedCurbId || ""]);
+  }
+  if (state.selectedCurbId) {
+    renderDetailSheet(state.selectedCurbId);
+  }
 }
 
-function renderCurbs() {
+function uploadCurbsGeoJSON() {
   const src = map.getSource("curbs");
   if (!src) return;
   src.setData(buildGeoJSON());
@@ -210,17 +251,26 @@ function renderCurbs() {
   }
 }
 
+let statusRafId = null;
+function scheduleStatusUpdate() {
+  if (statusRafId !== null) return;
+  statusRafId = requestAnimationFrame(() => {
+    statusRafId = null;
+    updateCurbStatusesFast();
+  });
+}
+
 let fetchTimer = null;
 async function drainViewportTiles() {
-  if (map.getZoom() < MIN_DATA_ZOOM) return;
+  if (isFullCityLoaded() || map.getZoom() < MIN_VIEWPORT_ZOOM) return;
   state.isLoading = true;
   els.loadingPill.classList.remove("hidden");
   try {
     let safety = 0;
-    while (safety++ < 5 && map.getZoom() >= MIN_DATA_ZOOM) {
+    while (safety++ < 5 && map.getZoom() >= MIN_VIEWPORT_ZOOM && !isFullCityLoaded()) {
       const { fetchedCount, hasMore } = await loadBoundsData(map.getBounds());
-      if (fetchedCount > 0 || getAllCurbs().length > 0) {
-        scheduleRenderCurbs();
+      if (fetchedCount > 0 || getAllCurbs().length !== state.uploadedCurbCount) {
+        uploadCurbsGeoJSON();
       }
       if (!hasMore) break;
     }
@@ -232,15 +282,65 @@ async function drainViewportTiles() {
   }
 }
 
-function scheduleViewportLoad() {
+function updateZoomHint() {
   const z = map.getZoom();
-  const tooFarOut = z < MIN_DATA_ZOOM;
-  els.zoomHint.classList.toggle("hidden", !tooFarOut);
-  if (tooFarOut) return;
+  const minZ = isFullCityLoaded() ? MIN_CITYWIDE_ZOOM : MIN_VIEWPORT_ZOOM;
+  els.zoomHint.classList.toggle("hidden", z >= minZ);
+}
 
+function scheduleViewportLoad() {
+  updateZoomHint();
+  if (isFullCityLoaded() || map.getZoom() < MIN_VIEWPORT_ZOOM) return;
   clearTimeout(fetchTimer);
   fetchTimer = setTimeout(drainViewportTiles, 160);
 }
+
+// "Load All SF" button — pages entire DataSF datasets in 1,000-row $offset= increments
+els.loadAllBtn.addEventListener("click", async () => {
+  if (isFullCityLoaded()) return;
+
+  // Tap while loading -> cancel
+  if (state.cityAbort) {
+    state.cityAbort.abort();
+    state.cityAbort = null;
+    els.loadAllBtn.textContent = "Load All SF";
+    els.loadAllBtn.classList.remove("loading");
+    return;
+  }
+
+  state.cityAbort = new AbortController();
+  els.loadAllBtn.classList.add("loading");
+  els.loadAllBtn.textContent = "Loading SF… (tap to stop)";
+
+  try {
+    await loadEntireCity({
+      signal: state.cityAbort.signal,
+      onProgress: ({ phase, regRows, sweepRows, done }) => {
+        if (done) {
+          els.loadAllBtn.textContent = "All SF Loaded ✓";
+          els.loadAllBtn.classList.remove("loading");
+          els.loadAllBtn.classList.add("done");
+          updateZoomHint();
+        } else if (phase === "regulations") {
+          els.loadAllBtn.textContent = `Regs: ${regRows.toLocaleString()}…`;
+        } else {
+          els.loadAllBtn.textContent = `SF: ${sweepRows.toLocaleString()} / 38k…`;
+        }
+      },
+      onBatchCommitted: () => {
+        uploadCurbsGeoJSON();
+      },
+    });
+  } catch (err) {
+    if (err?.name !== "AbortError") {
+      console.error("Full-city load error:", err);
+      els.loadAllBtn.textContent = "Retry Load All SF";
+    }
+    els.loadAllBtn.classList.remove("loading");
+  } finally {
+    state.cityAbort = null;
+  }
+});
 
 map.on("load", () => {
   setupCurbLayers();
@@ -249,7 +349,7 @@ map.on("load", () => {
 
 map.on("style.load", () => {
   setupCurbLayers();
-  scheduleRenderCurbs();
+  uploadCurbsGeoJSON();
 });
 
 map.on("moveend", scheduleViewportLoad);
@@ -413,7 +513,7 @@ els.nowBtn.addEventListener("click", () => {
   state.isLiveNow = true;
   state.sfTime = getSFParts(new Date());
   syncTimeUI();
-  scheduleRenderCurbs();
+  scheduleStatusUpdate();
 });
 
 els.dateInput.addEventListener("change", () => {
@@ -421,7 +521,7 @@ els.dateInput.addEventListener("change", () => {
   state.isLiveNow = false;
   state.sfTime = makeSFParts(els.dateInput.value, state.sfTime.min);
   syncTimeUI();
-  scheduleRenderCurbs();
+  scheduleStatusUpdate();
 });
 
 els.timeSlider.addEventListener("input", () => {
@@ -432,12 +532,12 @@ els.timeSlider.addEventListener("input", () => {
     mins
   );
   syncTimeUI();
-  scheduleRenderCurbs();
+  scheduleStatusUpdate();
 });
 
 els.rppSelect.addEventListener("change", () => {
   state.rppPermit = els.rppSelect.value;
-  scheduleRenderCurbs();
+  scheduleStatusUpdate();
 });
 
 setInterval(() => {
@@ -446,7 +546,7 @@ setInterval(() => {
   if (fresh.min !== state.sfTime.min || fresh.d !== state.sfTime.d) {
     state.sfTime = fresh;
     syncTimeUI();
-    scheduleRenderCurbs();
+    scheduleStatusUpdate();
   }
 }, 30000);
 
@@ -454,7 +554,7 @@ els.zoomInBtn.addEventListener("click", () => map.zoomIn({ duration: 220 }));
 els.zoomOutBtn.addEventListener("click", () => map.zoomOut({ duration: 220 }));
 
 els.styleBtn.addEventListener("click", () => {
-  state.currentStyleKey = state.currentStyleKey === "bright" ? "voyager" : "bright";
+  state.currentStyleKey = state.currentStyleKey === "voyager" ? "bright" : "voyager";
   map.setStyle(BASEMAPS[state.currentStyleKey]);
 });
 

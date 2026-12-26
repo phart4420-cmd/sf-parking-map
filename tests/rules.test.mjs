@@ -222,3 +222,18 @@ test("Live DataSF integration test (Hayes Valley bbox)", async () => {
     assert.ok(["allowed", "caution", "no-parking"].includes(out.status));
   }
 });
+
+test("Live DataSF 1000-row $offset= pagination returns distinct pages", async () => {
+  const [r0, r1] = await Promise.all([
+    fetch("https://data.sf.gov/resource/yhqp-riqs.json?$limit=1000&$offset=0&$order=:id"),
+    fetch("https://data.sf.gov/resource/yhqp-riqs.json?$limit=1000&$offset=1000&$order=:id"),
+  ]);
+  assert.equal(r0.ok, true);
+  assert.equal(r1.ok, true);
+  const [d0, d1] = await Promise.all([r0.json(), r1.json()]);
+  assert.equal(d0.length, 1000);
+  assert.equal(d1.length, 1000);
+  const ids0 = new Set(d0.map((x) => x.blocksweepid));
+  const overlap = d1.filter((x) => ids0.has(x.blocksweepid)).length;
+  assert.equal(overlap, 0);
+});

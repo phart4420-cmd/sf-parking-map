@@ -591,3 +591,24 @@ html, body {
   border: 3px solid #fff;
   box-shadow: 0 0 0 6px rgba(26, 115, 232, 0.22), 0 2px 6px rgba(0, 0, 0, 0.3);
 }
+
+.chip-primary {
+  background: var(--blue);
+  color: #fff;
+  border-color: var(--blue);
+  font-weight: 600;
+}
+
+.chip-primary:hover {
+  background: #1557b0;
+}
+
+.chip-primary.loading {
+  background: #1e40af;
+  border-color: #1e40af;
+}
+
+.chip-primary.done {
+  background: var(--green);
+  border-color: var(--green);
+}
