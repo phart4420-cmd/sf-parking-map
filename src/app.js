@@ -11,13 +11,16 @@ import {
   loadBoundsData,
   loadEntireCity,
   isFullCityLoaded,
+  replaceCurbs,
   getAllCurbs,
   getCurbById,
   searchSFPlaces,
 } from "./api.js";
+import { loadCitywideBundle } from "./bundle.js";
+import { applyWazeDarkStyle } from "./waze-style.js";
 
 const MIN_VIEWPORT_ZOOM = 14.5;
-const MIN_CITYWIDE_ZOOM = 13.0;
+const MIN_CITYWIDE_ZOOM = 11.4;
 
 const BASEMAPS = {
   dark: "https://tiles.openfreemap.org/styles/dark",
@@ -114,6 +117,51 @@ async function fetchStyleJson(urls) {
   return urls[0];
 }
 
+let cityWorker = null;
+let statusReqId = 0;
+const statusWaiters = new Map();
+
+function startCityWorker() {
+  try {
+    cityWorker = new Worker(new URL("./citywide-worker.js", import.meta.url), { type: "module" });
+  } catch {
+    cityWorker = null;
+  }
+  return cityWorker;
+}
+
+function loadCitywideViaWorker() {
+  return new Promise((resolve, reject) => {
+    const worker = startCityWorker();
+    if (!worker) {
+      loadCitywideBundle().then(resolve, reject);
+      return;
+    }
+    const onMsg = (ev) => {
+      const msg = ev.data || {};
+      if (msg.type === "status") {
+        const waiter = statusWaiters.get(msg.reqId);
+        if (waiter) {
+          statusWaiters.delete(msg.reqId);
+          waiter(msg);
+        }
+        return;
+      }
+      if (msg.type !== "loaded") return;
+      worker.removeEventListener("message", onMsg);
+      if (msg.ok) resolve({ curbs: msg.curbs, generated: msg.generated, counts: msg.counts });
+      else reject(new Error(msg.error || "bundle failed"));
+    };
+    worker.addEventListener("message", onMsg);
+    worker.addEventListener("error", () => {
+      loadCitywideBundle().then(resolve, reject);
+    });
+    worker.postMessage({ type: "load" });
+  });
+}
+
+const citywidePromise = loadCitywideViaWorker();
+
 const map = new maplibregl.Map({
   container: "map",
   style: DARK_STYLE_FALLBACKS[0],
@@ -147,12 +195,14 @@ map.on("error", () => {
 });
 
 function setupCurbLayers() {
+  if (state.currentStyleKey === "dark") applyWazeDarkStyle(map);
   if (map.getSource("curbs")) return;
 
   map.addSource("curbs", {
     type: "geojson",
-    tolerance: 0.5,
+    tolerance: 0.4,
     buffer: 64,
+    maxzoom: 16,
     data: { type: "FeatureCollection", features: [] },
   });
 
@@ -168,7 +218,7 @@ function setupCurbLayers() {
     paint: {
       "line-color": isDark ? "#0b0f14" : "#ffffff",
       "line-opacity": isDark ? 0.85 : 0.9,
-      "line-width": ["interpolate", ["linear"], ["zoom"], 13, 2.4, 14.5, 4.8, 16, 7.8, 18, 11.5],
+      "line-width": ["interpolate", ["linear"], ["zoom"], 11.4, 1.1, 13, 2.2, 14.5, 4.8, 16, 7.8, 18, 11.5],
     },
   }, firstSymbolId);
 
@@ -188,7 +238,7 @@ function setupCurbLayers() {
         "#64748b",
       ],
       "line-opacity": 0.96,
-      "line-width": ["interpolate", ["linear"], ["zoom"], 13, 1.4, 14.5, 2.6, 16, 4.6, 18, 7.2],
+      "line-width": ["interpolate", ["linear"], ["zoom"], 11.4, 0.55, 13, 1.3, 14.5, 2.6, 16, 4.6, 18, 7.2],
     },
   }, firstSymbolId);
 
@@ -240,12 +290,33 @@ function buildGeoJSON() {
 /**
  * Fast GPU-side re-coloring via setFeatureState when only time/permit changed (no geometry re-upload).
  */
+function applyStatusPairs(numIds, statuses) {
+  for (let i = 0; i < numIds.length; i++) {
+    const id = numIds[i];
+    const status = statuses[i];
+    if (state.lastStatusByNumId.get(id) !== status) {
+      state.lastStatusByNumId.set(id, status);
+      map.setFeatureState({ source: "curbs", id }, { status });
+    }
+  }
+}
+
 function updateCurbStatusesFast() {
   const src = map.getSource("curbs");
   if (!src) return;
   const curbs = getAllCurbs();
   if (curbs.length !== state.uploadedCurbCount) {
     src.setData(buildGeoJSON());
+  } else if (cityWorker && isFullCityLoaded() && curbs.length > 4000) {
+    const reqId = ++statusReqId;
+    const sfTime = state.sfTime;
+    const rppPermit = state.rppPermit || null;
+    statusWaiters.set(reqId, (msg) => {
+      if (!msg.ok && msg.error) return;
+      if (reqId !== statusReqId) return;
+      applyStatusPairs(msg.numIds, msg.statuses);
+    });
+    cityWorker.postMessage({ type: "status", reqId, sfTime, rppPermit });
   } else {
     const opts = { rppPermit: state.rppPermit || null };
     for (let i = 0; i < curbs.length; i++) {
@@ -322,56 +393,60 @@ function scheduleViewportLoad() {
   fetchTimer = setTimeout(drainViewportTiles, 160);
 }
 
-// "Load All SF" button — pages entire DataSF datasets in 1,000-row $offset= increments
-els.loadAllBtn.addEventListener("click", async () => {
-  if (isFullCityLoaded()) return;
+function setCityChip(text, cls) {
+  if (!els.loadAllBtn) return;
+  els.loadAllBtn.textContent = text;
+  els.loadAllBtn.classList.toggle("loading", cls === "loading");
+  els.loadAllBtn.classList.toggle("done", cls === "done");
+}
 
-  // Tap while loading -> cancel
-  if (state.cityAbort) {
-    state.cityAbort.abort();
-    state.cityAbort = null;
-    els.loadAllBtn.textContent = "Load All SF";
-    els.loadAllBtn.classList.remove("loading");
-    return;
-  }
-
-  state.cityAbort = new AbortController();
-  els.loadAllBtn.classList.add("loading");
-  els.loadAllBtn.textContent = "Loading SF… (tap to stop)";
-
+let citywideApplied = false;
+async function preloadCitywide() {
+  setCityChip("Loading all SF…", "loading");
+  els.loadingPill.textContent = "Preloading all SF curb lines…";
+  els.loadingPill.classList.remove("hidden");
+  const t0 = performance.now();
   try {
-    await loadEntireCity({
-      signal: state.cityAbort.signal,
-      onProgress: ({ phase, regRows, sweepRows, done }) => {
-        if (done) {
-          els.loadAllBtn.textContent = "All SF Loaded ✓";
-          els.loadAllBtn.classList.remove("loading");
-          els.loadAllBtn.classList.add("done");
-          updateZoomHint();
-        } else if (phase === "regulations") {
-          els.loadAllBtn.textContent = `Regs: ${regRows.toLocaleString()}…`;
-        } else {
-          els.loadAllBtn.textContent = `SF: ${sweepRows.toLocaleString()} / 38k…`;
-        }
-      },
-      onBatchCommitted: () => {
-        uploadCurbsGeoJSON();
-      },
-    });
+    const { curbs, counts } = await citywidePromise;
+    replaceCurbs(curbs, { citywide: true });
+    citywideApplied = true;
+    uploadCurbsGeoJSON();
+    updateZoomHint();
+    const ms = Math.round(performance.now() - t0);
+    setCityChip(`All SF · ${curbs.length.toLocaleString()} curbs`, "done");
+    els.loadAllBtn.title = `Preloaded ${counts?.sweepRows?.toLocaleString?.() || ""} sweeping rows`;
+    window.__sfCitywide = { curbs: curbs.length, ms, source: "bundle" };
   } catch (err) {
-    if (err?.name !== "AbortError") {
-      console.error("Full-city load error:", err);
-      els.loadAllBtn.textContent = "Retry Load All SF";
+    console.warn("Citywide bundle unavailable, loading live DataSF:", err);
+    try {
+      await loadEntireCity({
+        onProgress: ({ phase, sweepRows, done }) => {
+          if (!done && phase === "sweeping") setCityChip(`SF: ${sweepRows.toLocaleString()} / 38k…`, "loading");
+        },
+        onBatchCommitted: () => uploadCurbsGeoJSON(),
+      });
+      citywideApplied = true;
+      uploadCurbsGeoJSON();
+      updateZoomHint();
+      setCityChip("All SF Loaded ✓", "done");
+      window.__sfCitywide = { curbs: getAllCurbs().length, ms: Math.round(performance.now() - t0), source: "live" };
+    } catch (liveErr) {
+      console.error("Full-city load error:", liveErr);
+      setCityChip("Retry SF", "loading");
+      scheduleViewportLoad();
     }
-    els.loadAllBtn.classList.remove("loading");
   } finally {
-    state.cityAbort = null;
+    els.loadingPill.classList.add("hidden");
   }
+}
+
+els.loadAllBtn?.addEventListener("click", () => {
+  if (!isFullCityLoaded()) preloadCitywide();
 });
 
 map.on("load", () => {
   setupCurbLayers();
-  scheduleViewportLoad();
+  preloadCitywide();
 });
 
 map.on("style.load", () => {

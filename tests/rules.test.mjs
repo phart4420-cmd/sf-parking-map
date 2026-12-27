@@ -237,3 +237,19 @@ test("Live DataSF 1000-row $offset= pagination returns distinct pages", async ()
   const overlap = d1.filter((x) => ids0.has(x.blocksweepid)).length;
   assert.equal(overlap, 0);
 });
+
+test("citywide bundle hydrates every SF curb side with valid coordinates", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { hydrateBundle } = await import("../src/bundle.js");
+  const bundle = JSON.parse(await readFile(new URL("../data/citywide.json", import.meta.url), "utf8"));
+  const { curbs, counts } = hydrateBundle(bundle);
+  assert.equal(bundle.v, 1);
+  assert.ok(curbs.length > 20000, "expected citywide curb sides");
+  assert.equal(curbs.length, counts.curbs);
+  const sides = new Set(curbs.map((c) => c.side));
+  assert.ok(sides.has("L") && sides.has("R"));
+  for (const c of curbs.slice(0, 200)) {
+    assert.ok(c.offsetCoords.length >= 2);
+    assert.ok(c.offsetCoords.every(([lon, lat]) => lon < -122.3 && lon > -122.6 && lat > 37.6 && lat < 37.9));
+  }
+});

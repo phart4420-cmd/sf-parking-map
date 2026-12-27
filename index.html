@@ -12,6 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <link rel="preload" href="./data/citywide.json" as="fetch" crossorigin />
   <link href="./styles.css" rel="stylesheet" />
 </head>
 <body>
@@ -30,13 +31,13 @@
       </div>
       <div id="search-results" class="search-results hidden"></div>
     </div>
-    <div id="neighborhood-chips" class="chips-row" aria-label="SF neighborhoods"><button id="load-all-btn" class="chip chip-primary" type="button" title="Page through the entire DataSF dataset in 1,000-row increments">Load All SF</button></div>
+    <div id="neighborhood-chips" class="chips-row" aria-label="SF neighborhoods"><button id="load-all-btn" class="chip chip-primary" type="button" title="All San Francisco curb lines preload automatically">Loading all SF…</button></div>
   </div>
 
   <!-- Zoom Hint & Loading Pill -->
   <div class="center-pills">
     <div id="zoom-hint" class="info-pill hidden">Zoom in to see left &amp; right curb-side parking</div>
-    <div id="loading-pill" class="info-pill loading-pill hidden">Loading live DataSF curbs...</div>
+    <div id="loading-pill" class="info-pill loading-pill hidden">Preloading all SF curb lines…</div>
   </div>
 
   <!-- Legend -->

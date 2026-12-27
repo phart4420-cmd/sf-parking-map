@@ -308,6 +308,12 @@ export function isFullCityLoaded() {
   return fullCityLoaded;
 }
 
+export function replaceCurbs(curbs, { citywide = true } = {}) {
+  curbMap.clear();
+  for (const c of curbs) curbMap.set(c.id, c);
+  fullCityLoaded = citywide;
+}
+
 export function getAllCurbs() {
   return Array.from(curbMap.values());
 }

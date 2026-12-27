@@ -1,8 +1,8 @@
 :root {
-  --bg-page: #12161c;
-  --bg-surface: rgba(24, 29, 38, 0.92);
-  --bg-solid: #1a202a;
-  --bg-elevated: #252d3b;
+  --bg-page: #1b222c;
+  --bg-surface: rgba(30, 37, 48, 0.94);
+  --bg-solid: #1e2530;
+  --bg-elevated: #283140;
   --bg-hover: #2d3748;
   --text-primary: #f1f5f9;
   --text-secondary: #94a3b8;
@@ -11,11 +11,11 @@
   --divider: rgba(255, 255, 255, 0.08);
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.42);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.55);
-  --blue: #60a5fa;
-  --blue-btn: #2563eb;
-  --blue-btn-hover: #1d4ed8;
-  --blue-pill-bg: rgba(59, 130, 246, 0.22);
-  --blue-pill-border: rgba(96, 165, 250, 0.45);
+  --blue: #33ccff;
+  --blue-btn: #1aa6d6;
+  --blue-btn-hover: #1590bb;
+  --blue-pill-bg: rgba(51, 204, 255, 0.18);
+  --blue-pill-border: rgba(51, 204, 255, 0.5);
   --green: #22c55e;
   --green-bg: rgba(34, 197, 94, 0.18);
   --green-text: #86efac;
@@ -672,3 +672,17 @@ html, body {
   border: 3px solid #fff;
   box-shadow: 0 0 0 6px rgba(59, 130, 246, 0.3), 0 2px 6px rgba(0, 0, 0, 0.45);
 }
+
+/* Waze-inspired rounding */
+.search-input-wrap,
+.chip,
+.legend-pill,
+.map-btn,
+.time-dock,
+.detail-sheet,
+.info-pill {
+  border-radius: 22px;
+}
+.zoom-group { border-radius: 18px; }
+.chip-primary { color: #06202b; }
+body.theme-light .chip-primary { color: #fff; }
